@@ -10,8 +10,12 @@ import sklearn
 import yaml
 from sklearn.ensemble import RandomForestClassifier
 from sklearn.linear_model import LogisticRegression
-from sklearn.metrics import accuracy_score, recall_score, roc_auc_score
-from sklearn.model_selection import StratifiedKFold, cross_validate, train_test_split
+from sklearn.metrics import (
+    accuracy_score, brier_score_loss, confusion_matrix, recall_score, roc_auc_score,
+)
+from sklearn.model_selection import (
+    StratifiedKFold, cross_val_predict, cross_validate, train_test_split,
+)
 from sklearn.pipeline import Pipeline
 from sklearn.preprocessing import StandardScaler
 
@@ -33,26 +37,77 @@ def build_models(p):
     }
 
 
-def test_metrics(model, X, y):
-    proba = model.predict_proba(X)[:, 1]          # class 1 = malignant
-    pred = (proba >= 0.5).astype(int)
+def wilson_interval(k, n, z=1.96):
+    """95% Wilson score interval for a proportion k/n. Behaves sensibly for small n and k near n."""
+    if n == 0:
+        return (0.0, 1.0)
+    p = k / n
+    denom = 1 + z * z / n
+    centre = (p + z * z / (2 * n)) / denom
+    half = z * np.sqrt(p * (1 - p) / n + z * z / (4 * n * n)) / denom
+    return (float(max(0.0, centre - half)), float(min(1.0, centre + half)))
+
+
+def evaluate(y, proba, threshold):
+    """Metrics for one set of predicted malignant probabilities at one decision threshold.
+    Class 1 is malignant, the positive class."""
+    pred = (proba >= threshold).astype(int)
+    tn, fp, fn, tp = (int(v) for v in confusion_matrix(y, pred, labels=[0, 1]).ravel())
+    n_pos = tp + fn
+    lo, hi = wilson_interval(tp, n_pos)
     return {
-        "malignant_recall": float(recall_score(y, pred)),
+        "threshold": float(threshold),
+        "malignant_recall": tp / n_pos if n_pos else 0.0,
+        "malignant_recall_ci95": [lo, hi],
+        "precision": tp / (tp + fp) if (tp + fp) else 0.0,
+        "specificity": tn / (tn + fp) if (tn + fp) else 0.0,
         "accuracy": float(accuracy_score(y, pred)),
         "roc_auc": float(roc_auc_score(y, proba)),
+        "brier": float(brier_score_loss(y, proba)),
+        "confusion": {"tp": tp, "fn": fn, "fp": fp, "tn": tn},
     }
 
 
-def main():
+def select_threshold(y, proba, target_recall):
+    """Pick the decision threshold from predictions made on data the model did not train on.
+
+    Among thresholds whose malignant recall is at least `target_recall`, take the one with the
+    best precision (ties go to the higher threshold). The returned value sits halfway between
+    that candidate and the next lower predicted probability, so it does not hinge on one case.
+    """
+    y = np.asarray(y)
+    proba = np.asarray(proba)
+    uniq = np.unique(proba)
+    n_pos = int(y.sum())
+    best_t, best_prec = None, -1.0
+    for t in uniq:
+        pred = proba >= t
+        tp = int((pred & (y == 1)).sum())
+        fp = int((pred & (y == 0)).sum())
+        recall = tp / n_pos if n_pos else 0.0
+        if recall < target_recall:
+            continue
+        prec = tp / (tp + fp) if (tp + fp) else 0.0
+        if prec > best_prec or (prec == best_prec and best_t is not None and t > best_t):
+            best_t, best_prec = float(t), prec
+    if best_t is None:          # cannot happen for target <= 1 (lowest threshold catches everything)
+        return 0.5
+    lower = uniq[uniq < best_t]
+    mid = (best_t + float(lower.max())) / 2 if lower.size else best_t
+    return round(float(min(max(mid, 0.0), 1.0)), 4)
+
+
+def main(argv=None):
     ap = argparse.ArgumentParser()
     ap.add_argument("--data-path", required=True)
     ap.add_argument("--output-dir", required=True)
     ap.add_argument("--model-version", default="dev")
     ap.add_argument("--params", default="params.yaml")
-    a = ap.parse_args()
+    a = ap.parse_args(argv)
 
     p = yaml.safe_load(open(a.params))
     seed = p["seed"]
+    target_recall = p.get("target_recall", 0.98)
 
     df = pd.read_csv(a.data_path)
     features = [c for c in df.columns if c != "target"]
@@ -75,21 +130,40 @@ def main():
             "roc_auc": float(np.mean(cvr["test_roc_auc"])),
         }
         model.fit(X_tr, y_tr)
-        results[name] = {"cv": cv_m, "test": test_metrics(model, X_te, y_te)}
+        proba_te = model.predict_proba(X_te)[:, 1]          # class 1 = malignant
+        results[name] = {"cv": cv_m, "test": evaluate(y_te, proba_te, 0.5)}
 
     best = max(results, key=lambda n: (results[n]["cv"]["malignant_recall"],
                                        results[n]["cv"]["roc_auc"]))
 
-    print(f"{'model':22s} {'cv_recall':>9s} {'cv_acc':>7s} {'cv_auc':>7s} | "
-          f"{'te_recall':>9s} {'te_acc':>7s} {'te_auc':>7s}")
+    # Decision threshold: chosen from out-of-fold predictions on the training set only,
+    # so the test set stays untouched until the final report.
+    oof = cross_val_predict(models[best], X_tr, y_tr, cv=cv, method="predict_proba")[:, 1]
+    threshold = select_threshold(y_tr, oof, target_recall)
+    proba_te = models[best].predict_proba(X_te)[:, 1]
+    decision = {
+        "threshold": threshold,
+        "target_recall": target_recall,
+        "selected_on": "out-of-fold predictions on the training set",
+        "oof": evaluate(y_tr, oof, threshold),
+        "test": evaluate(y_te, proba_te, threshold),
+        "test_at_0.5": evaluate(y_te, proba_te, 0.5),
+    }
+
+    print(f"{'model':22s} {'cv_recall':>9s} {'cv_auc':>7s} | {'te_recall@.5':>12s} {'te_auc':>7s}")
     for n, r in results.items():
         star = " <== selected" if n == best else ""
-        print(f"{n:22s} {r['cv']['malignant_recall']:9.4f} {r['cv']['accuracy']:7.4f} "
-              f"{r['cv']['roc_auc']:7.4f} | {r['test']['malignant_recall']:9.4f} "
-              f"{r['test']['accuracy']:7.4f} {r['test']['roc_auc']:7.4f}{star}")
+        print(f"{n:22s} {r['cv']['malignant_recall']:9.4f} {r['cv']['roc_auc']:7.4f} | "
+              f"{r['test']['malignant_recall']:12.4f} {r['test']['roc_auc']:7.4f}{star}")
+    d = decision["test"]
+    print(f"threshold {threshold} (target OOF recall {target_recall}): test recall "
+          f"{d['malignant_recall']:.4f} CI95 [{d['malignant_recall_ci95'][0]:.3f}, "
+          f"{d['malignant_recall_ci95'][1]:.3f}], precision {d['precision']:.4f}, "
+          f"confusion {d['confusion']}")
 
-    if results[best]["test"]["malignant_recall"] < MIN_TEST_RECALL:
-        print(f"FAIL: test malignant recall below {MIN_TEST_RECALL}", file=sys.stderr)
+    if d["malignant_recall"] < MIN_TEST_RECALL:
+        print(f"FAIL: test malignant recall below {MIN_TEST_RECALL} at the chosen threshold",
+              file=sys.stderr)
         sys.exit(1)
 
     out = Path(a.output_dir)
@@ -100,13 +174,16 @@ def main():
         "model_family": best,
         "feature_names": features,
         "positive_class": "malignant",
-        "metrics": {"cv": results[best]["cv"], "test": results[best]["test"]},
+        "decision_threshold": threshold,
+        "threshold_target_recall": target_recall,
+        "metrics": {"cv": results[best]["cv"], "test": decision["test"],
+                    "test_at_0.5": decision["test_at_0.5"]},
         "seed": seed,
         "sklearn_version": sklearn.__version__,
     }
     (out / "model_card.json").write_text(json.dumps(card, indent=2))
     (out / "metrics.json").write_text(json.dumps(
-        {"selected": best, "candidates": results}, indent=2))
+        {"selected": best, "candidates": results, "decision": decision}, indent=2))
     print(f"Saved model + card to {out}")
 
 

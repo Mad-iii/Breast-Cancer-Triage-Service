@@ -8,9 +8,23 @@
         "roc_auc": 0.9928367003367005
       },
       "test": {
+        "threshold": 0.5,
         "malignant_recall": 0.975,
+        "malignant_recall_ci95": [
+          0.8711834051199223,
+          0.9955732825922052
+        ],
+        "precision": 1.0,
+        "specificity": 1.0,
         "accuracy": 0.9907407407407407,
-        "roc_auc": 0.9977941176470588
+        "roc_auc": 0.9977941176470588,
+        "brier": 0.014322922479154598,
+        "confusion": {
+          "tp": 39,
+          "fn": 1,
+          "fp": 0,
+          "tn": 68
+        }
       }
     },
     "random_forest": {
@@ -20,9 +34,85 @@
         "roc_auc": 0.9889509680134679
       },
       "test": {
+        "threshold": 0.5,
         "malignant_recall": 0.95,
+        "malignant_recall_ci95": [
+          0.834958291820748,
+          0.9861796228538989
+        ],
+        "precision": 0.9743589743589743,
+        "specificity": 0.9852941176470589,
         "accuracy": 0.9722222222222222,
-        "roc_auc": 0.9939338235294117
+        "roc_auc": 0.9939338235294117,
+        "brier": 0.02742049963167104,
+        "confusion": {
+          "tp": 38,
+          "fn": 2,
+          "fp": 1,
+          "tn": 67
+        }
+      }
+    }
+  },
+  "decision": {
+    "threshold": 0.2346,
+    "target_recall": 0.98,
+    "selected_on": "out-of-fold predictions on the training set",
+    "oof": {
+      "threshold": 0.2346,
+      "malignant_recall": 0.98125,
+      "malignant_recall_ci95": [
+        0.9463289621260206,
+        0.9936032650983228
+      ],
+      "precision": 0.8971428571428571,
+      "specificity": 0.933579335793358,
+      "accuracy": 0.951276102088167,
+      "roc_auc": 0.9942343173431735,
+      "brier": 0.02077081923154855,
+      "confusion": {
+        "tp": 157,
+        "fn": 3,
+        "fp": 18,
+        "tn": 253
+      }
+    },
+    "test": {
+      "threshold": 0.2346,
+      "malignant_recall": 0.975,
+      "malignant_recall_ci95": [
+        0.8711834051199223,
+        0.9955732825922052
+      ],
+      "precision": 0.9285714285714286,
+      "specificity": 0.9558823529411765,
+      "accuracy": 0.9629629629629629,
+      "roc_auc": 0.9977941176470588,
+      "brier": 0.014322922479154598,
+      "confusion": {
+        "tp": 39,
+        "fn": 1,
+        "fp": 3,
+        "tn": 65
+      }
+    },
+    "test_at_0.5": {
+      "threshold": 0.5,
+      "malignant_recall": 0.975,
+      "malignant_recall_ci95": [
+        0.8711834051199223,
+        0.9955732825922052
+      ],
+      "precision": 1.0,
+      "specificity": 1.0,
+      "accuracy": 0.9907407407407407,
+      "roc_auc": 0.9977941176470588,
+      "brier": 0.014322922479154598,
+      "confusion": {
+        "tp": 39,
+        "fn": 1,
+        "fp": 0,
+        "tn": 68
       }
     }
   }
