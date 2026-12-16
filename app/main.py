@@ -10,6 +10,8 @@ import numpy as np
 import redis
 import sklearn
 from fastapi import FastAPI
+from fastapi.exceptions import RequestValidationError
+from fastapi.responses import JSONResponse
 from pydantic import Field, create_model
 
 # ---------- logging: stdout only ----------
@@ -50,7 +52,13 @@ async def lifespan(app: FastAPI):
     if state["card"]["feature_names"] != FEATURES:
         log.critical("Model card feature names do not match API schema")
         raise RuntimeError("feature mismatch")
-    state["threshold"] = float(os.getenv("DECISION_THRESHOLD", "0.5"))
+    # An explicit DECISION_THRESHOLD overrides the threshold stored in the model card.
+    env_t = os.getenv("DECISION_THRESHOLD", "").strip()
+    if env_t:
+        state["threshold"], state["threshold_source"] = float(env_t), "env"
+    else:
+        state["threshold"] = float(state["card"].get("decision_threshold", 0.5))
+        state["threshold_source"] = "model_card"
     state["version"] = os.getenv("MODEL_VERSION") or state["card"]["model_version"]
 
     host = os.getenv("REDIS_HOST")
@@ -62,12 +70,21 @@ async def lifespan(app: FastAPI):
         log.info("Redis counting enabled (%s)", host)
     else:
         log.info("REDIS_HOST not set: request counting disabled")
-    log.info("Model loaded: %s v%s threshold=%s",
-             state["card"]["model_family"], state["version"], state["threshold"])
+    log.info("Model loaded: %s v%s threshold=%s (%s)",
+             state["card"]["model_family"], state["version"], state["threshold"],
+             state["threshold_source"])
     yield
 
 
 app = FastAPI(title="Breast Cancer Triage API", lifespan=lifespan)
+
+
+@app.exception_handler(RequestValidationError)
+async def validation_error(_, exc: RequestValidationError):
+    # The default handler echoes each rejected value back. A NaN or Infinity cannot be encoded
+    # as JSON, which turned a bad request into a 500. Report where and why, without the value.
+    detail = [{"loc": e["loc"], "msg": e["msg"], "type": e["type"]} for e in exc.errors()]
+    return JSONResponse(status_code=422, content={"detail": detail})
 
 
 @app.get("/health")
@@ -103,6 +120,8 @@ def model_info():
         "scikit_learn_version": sklearn.__version__,
         "git_commit": os.getenv("GIT_SHA", "unknown"),
         "decision_threshold": state["threshold"],
+        "threshold_source": state["threshold_source"],
+        "threshold_target_recall": c.get("threshold_target_recall"),
         "feature_count": len(c["feature_names"]),
         "metrics": c["metrics"]["test"],
     }

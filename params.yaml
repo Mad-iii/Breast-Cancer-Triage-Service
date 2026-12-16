@@ -10,3 +10,4 @@ models:
     n_estimators: 200
     max_depth: 8
     class_weight: balanced
+target_recall: 0.98

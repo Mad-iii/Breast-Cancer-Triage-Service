@@ -1,0 +1,51 @@
+name: ci
+on:
+  push:
+  pull_request:
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+          cache: pip
+      - run: pip install -r requirements-train.txt -r requirements-serve.txt pytest httpx
+      - run: python -m pytest -q
+
+  reproduce:
+    runs-on: ubuntu-latest
+    needs: test
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+          cache: pip
+      - run: pip install -r requirements-train.txt -r requirements-dev.txt
+      - name: Pull the pinned dataset and check its hash
+        run: dvc pull && dvc status
+      - name: Retrain and compare with the committed metrics
+        run: |
+          cp artifacts/metrics.json /tmp/committed_metrics.json
+          dvc repro --force
+          python scripts/check_metrics.py /tmp/committed_metrics.json artifacts/metrics.json
+
+  docker:
+    runs-on: ubuntu-latest
+    needs: test
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - run: pip install -r requirements-dev.txt && dvc pull data/raw/breast_cancer.csv.dvc
+      - run: docker build -t triage:ci --build-arg MODEL_VERSION=ci .
+      - name: Smoke test the container
+        run: |
+          docker run -d --name triage -p 8000:8000 triage:ci
+          for i in $(seq 1 20); do curl -fs localhost:8000/health && break || sleep 2; done
+          curl -fs localhost:8000/model/info
+          curl -fs -X POST localhost:8000/predict -H 'content-type: application/json' -d @examples/malignant.json

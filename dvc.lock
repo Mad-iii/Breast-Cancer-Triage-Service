@@ -10,8 +10,8 @@ stages:
       size: 115568
     - path: training/train.py
       hash: md5
-      md5: 3215d97bb7929e84310fec70e204af81
-      size: 4218
+      md5: d2ce5c027136a23f04db1c96eb6f0b91
+      size: 7609
     params:
       params.yaml:
         cv_folds: 5
@@ -29,13 +29,13 @@ stages:
     outs:
     - path: artifacts/metrics.json
       hash: md5
-      md5: 07d953577c273c6729f9a5703ad0b1a6
-      size: 701
+      md5: ea2f2f51b6c9e9028a2d9e828d536e21
+      size: 2888
     - path: artifacts/model.joblib
       hash: md5
-      md5: 8e18b3d69e970b7c7b882b3484f3f55b
+      md5: 23439fb8224a958296d3da0afcc69ac8
       size: 2286
     - path: artifacts/model_card.json
       hash: md5
-      md5: 631a138fbf4feb63bd4bf83e43971144
-      size: 1192
+      md5: db6c49a8ce6fb27249b1d5655512b57b
+      size: 1991

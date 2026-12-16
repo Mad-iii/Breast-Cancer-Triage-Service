@@ -1,0 +1,4 @@
+# DVC remote objects and tracked data must stay byte-for-byte as hashed. Line-ending conversion
+# changes the content and breaks the hash check on `dvc pull`.
+dvc-remote/** -text
+data/raw/*.csv -text
