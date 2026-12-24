@@ -31,10 +31,15 @@ Everything above is in `artifacts/metrics.json` and `artifacts/model_card.json`,
 
 ## How it is built
 
-```
-data/raw/breast_cancer.csv  --(dvc repro)-->  training/train.py  -->  artifacts/{model.joblib, model_card.json, metrics.json}
-                                                                              |
-                                                          Docker (multi-stage) --> FastAPI service
+```mermaid
+flowchart LR
+    D[(Dataset<br/>pinned with DVC)] --> T[training/train.py<br/>5-fold cross-validation]
+    T --> G{Test recall<br/>at least 0.95?}
+    G -- no --> X[Stop with an error]
+    G -- yes --> A[Model, model card<br/>and metrics]
+    A --> I[Docker image]
+    I --> S[FastAPI service]
+    S -.-> R[(Redis counter<br/>optional)]
 ```
 
 - **Selection.** Logistic regression and random forest, each behind a scaler with balanced class weights. The winner has the best 5-fold cross-validated malignant recall, with ROC-AUC as the tie-break.
@@ -95,3 +100,7 @@ GitHub Actions (`.github/workflows/ci.yml`) runs the tests, retrains from the pi
 - The threshold rule is one reasonable policy. It has not been compared with alternatives such as a cost-weighted threshold.
 - No external validation set, and no check for drift or subgroup performance.
 - Not validated for clinical use.
+
+## License
+
+MIT. See [LICENSE](LICENSE).
