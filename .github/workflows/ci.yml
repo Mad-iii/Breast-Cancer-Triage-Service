@@ -28,7 +28,7 @@ jobs:
           cache-dependency-path: requirements-*.txt
       - run: pip install -r requirements-train.txt -r requirements-dev.txt
       - name: Pull the pinned dataset and check its hash
-        run: dvc pull && dvc status
+        run: dvc pull data/raw/breast_cancer.csv.dvc && dvc status data/raw/breast_cancer.csv.dvc
       - name: Retrain and compare with the committed metrics
         run: |
           cp artifacts/metrics.json /tmp/committed_metrics.json
